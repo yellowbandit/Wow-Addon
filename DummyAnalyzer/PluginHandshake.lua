@@ -138,16 +138,19 @@ local function Ems_PushImportExportProviders()
             local castCounts, damageData, orderedSteps = {}, {}, {}
             local rawSteps = type(v.steps) == "table" and v.steps or {}
             if #rawSteps == 0 and type(v.actions) == "table" then
+                rawSteps = {}
                 for _, act in ipairs(v.actions) do
-                    if type(act) == "table" and act.type == "action" then
-                        local name = act.macro and ExtractSpellName(act.macro) or nil
-                        if name and name ~= "" then rawSteps[#rawSteps + 1] = name end
+                    if type(act) == "table" and act.type == "action" and type(act.macro) == "string" then
+                        rawSteps[#rawSteps + 1] = act.macro
                     end
                 end
             end
             for _, step in ipairs(rawSteps) do
-                local spellName = ExtractSpellName(step) or ExtractSpellFromSeqLine(step) or step
+                -- A slot step ("/use 13") has no spell name, so it goes by what stands after its command.
+                local verb, rest = step:match("^/(%a+)%s+(.+)$")
+                local spellName = ExtractSpellName(step) or ExtractSpellFromSeqLine(step) or rest or step
                 if spellName and spellName ~= "" then
+                    if verb then Addon.NoteStepCommand(spellName, verb) end
                     castCounts[spellName] = (castCounts[spellName] or 0) + 1
                     damageData[spellName] = { total = 0, hits = 0 }
                     local seen = false
@@ -323,6 +326,8 @@ DummyAnalyzer_EMS_OnEnable = function(handle)
             ordered = db.bestSequence.orderedSpellNames
         end
         if type(ordered) == "table" and #ordered > 0 then
+            -- The saved names carry no commands; the saved text does. Reading it notes them again.
+            Addon.ParseSequenceLines(db.bestSequence.seqText)
             Addon.Ems_PushBestSequence(ordered)
         end
     end

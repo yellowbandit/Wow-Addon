@@ -71,6 +71,8 @@ end
 
 local function IsValidMacroSpell(spellName)
     if not spellName then return false end
+    -- A trinket slot, or a step the text gave a command of its own: no spell to look up, and it stays.
+    if Addon.StepCommand(spellName) and not Addon.ROTATION_EXCLUDE[spellName] then return true end
     if _validSpellCache[spellName] ~= nil then return _validSpellCache[spellName] end
     if Addon.ROTATION_EXCLUDE[spellName] then _validSpellCache[spellName] = false; return false end
     local itemID = SafeGetItemInfoInstant(spellName)
@@ -139,7 +141,7 @@ local function IsTrackableCast(spellName)
             local spellID = info.spellID or info.id
             if spellID then
                 -- Spells in the player's spellbook are castable
-                if IsPlayerSpell(spellID) then return true end
+                if C_SpellBook.IsSpellKnown(spellID) then return true end
                 -- Spells with a cast time are deliberate casts
                 if info.castTime and info.castTime > 0 then return true end
                 -- Not in spellbook, no cast time → proc or passive effect
@@ -263,8 +265,9 @@ Addon.ScanPlayerTalents = function()
     return talentedSpells, modifiedSpells, heroTalentName
 end
 
--- Returns the appropriate macro command prefix for a given action.
--- Uses /use for items (trinkets, potions, etc.), /cast for spells.
+-- Returns the appropriate macro command prefix for a given action: the command the step was
+-- written with when it had one (Addon.StepCommand), else /use for items (trinkets, potions,
+-- etc.) and /cast for spells.
 -- Steps are standard WoW macro strings and support ALL conditionals:
 --   [combat] [nocombat] [known:Spell] [mod:ctrl/shift/alt]
 --   [@focus] [@mouseover] [@player] [@cursor]
@@ -281,6 +284,8 @@ end
 -- Generate item step macro:       /use [combat] TrinketName
 -- Generate known-conditional:     /cast [known:AbilityName,combat] AbilityName
 local function GetActionPrefix(name)
+    local written = Addon.StepCommand(name)
+    if written then return written end
     if SafeGetItemInfo(name) then return "/use" end
     return "/cast"
 end
@@ -361,9 +366,9 @@ Addon.GenerateEMSSequence = function(castCounts, damageData, ensureSpells, buffU
     if #sorted == 0 then return "No castable spells found." end
     local classFilename = select(2, UnitClass("player")) or "Unknown"
     local specName = ""
-    local spec = GetSpecialization()
+    local spec = C_SpecializationInfo.GetSpecialization()
     if spec then
-        specName = select(2, GetSpecializationInfo(spec)) or ""
+        specName = select(2, C_SpecializationInfo.GetSpecializationInfo(spec)) or ""
     end
     -- Identify high-frequency spells for interleave (top third by cast count with >5 casts)
     local maxCount = sorted[1] and sorted[1].count or 1

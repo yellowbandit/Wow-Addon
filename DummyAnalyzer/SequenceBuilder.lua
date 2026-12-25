@@ -211,8 +211,8 @@ Addon.BuildSequence = function(orderedSpellNames, cfg, intervalOverrides)
     -- Structure-tab overlay removed per user request; flat spells only.
 
     local classID = select(3, UnitClass("player"))
-    local spec = GetSpecialization()
-    local specID = spec and GetSpecializationInfo(spec)
+    local spec = C_SpecializationInfo.GetSpecialization()
+    local specID = spec and C_SpecializationInfo.GetSpecializationInfo(spec)
 
     local sequence = {
         icon = spells[1] or "INV_Misc_QuestionMark",

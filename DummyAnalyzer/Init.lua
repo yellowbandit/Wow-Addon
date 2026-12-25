@@ -245,10 +245,33 @@ local function RegisterAddonWindow(frame)
     Addon.currentWindow = frame
 end
 
--- Pure helper: turn a raw heuristic seqText (which may include headings/metadata) into a
--- clean list of /cast lines AND a deduped spell-name array. Step lines come in two
--- formats: "1. /cast [combat] X" (generated text, legacy logs) and bare "1. Fireball"
--- (logs whose steps were resolved through the EMS public API). Pure: no global state.
+-- The command each step was written with, by step name: "13" -> "/use". A step travels as a
+-- bare name through the optimizer, the reorder panel and the saved logs, so whatever reads a
+-- step line notes its command here, and GetActionPrefix gives it back when the step is
+-- written out again. /cast is not kept: it is what GetActionPrefix falls back to.
+local stepCommands = {}
+local function NoteStepCommand(name, verb)
+    if type(name) ~= "string" or type(verb) ~= "string" then return end
+    verb = verb:lower()
+    stepCommands[name] = verb ~= "cast" and ("/" .. verb) or nil
+end
+
+-- The command to write a step with, or nil when its name is all there is to go on.
+-- A number from 1 to 19 is an equipment slot ("/use 13" is the top trinket) and always gets
+-- /use: after /cast the game takes it for a spell id. That also repairs steps that were
+-- saved without their command, or with /cast in front of the number.
+local function StepCommand(name)
+    if type(name) ~= "string" then return nil end
+    local slot = name:match("^%d%d?$") and tonumber(name)
+    if slot and slot >= 1 and slot <= 19 then return "/use" end
+    return stepCommands[name]
+end
+
+-- Turns a raw heuristic seqText (which may include headings/metadata) into a clean list of
+-- "/cast [combat] X" lines AND a deduped spell-name array. Step lines come in two formats:
+-- "1. /cast [combat] X" (generated text, legacy logs) and bare "1. Fireball" (logs whose
+-- steps were resolved through the EMS public API). A step keeps the command it was written
+-- with, and that command is noted for whoever writes the step next (NoteStepCommand).
 -- Used by both the generation handlers and the Push button, so the closure never has to
 -- chase upvalues.
 local function ParseSequenceLines(rawSeq)
@@ -265,7 +288,8 @@ local function ParseSequenceLines(rawSeq)
             local spell = payload and payload:gsub("^%[?combat%]?%s*", "") or ""
             local cleanSpell = spell:gsub("%s*%(interval:%d+%)$", ""):gsub("%s*%[dupe%]", ""):gsub("%s*$", "")
             if spell ~= "" then
-                macros[#macros + 1] = "/" .. verb .. " [combat] " .. spell
+                NoteStepCommand(cleanSpell, verb)
+                macros[#macros + 1] = (StepCommand(cleanSpell) or "/cast") .. " [combat] " .. spell
                 if not seen[cleanSpell] then
                     seen[cleanSpell] = true
                     ordered[#ordered + 1] = cleanSpell
@@ -278,7 +302,7 @@ local function ParseSequenceLines(rawSeq)
             -- "#" exclusion skips macro directives from legacy multi-line macros.
             local cleanSpell = trimmed:gsub("%s*%(interval:%d+%)$", ""):gsub("%s*%[dupe%]", ""):gsub("%s*$", "")
             if cleanSpell ~= "" then
-                macros[#macros + 1] = "/cast [combat] " .. cleanSpell
+                macros[#macros + 1] = Addon.GetActionPrefix(cleanSpell) .. " [combat] " .. cleanSpell
                 if not seen[cleanSpell] then
                     seen[cleanSpell] = true
                     ordered[#ordered + 1] = cleanSpell
@@ -566,6 +590,8 @@ Addon.C = C
 Addon.MAIN_FONT = MAIN_FONT
 Addon.BOLD_FONT = BOLD_FONT
 Addon.FONT = FONT
+Addon.NoteStepCommand = NoteStepCommand
+Addon.StepCommand = StepCommand
 Addon.ParseSequenceLines = ParseSequenceLines
 Addon.BuildKidFriendlyDisplay = BuildKidFriendlyDisplay
 Addon.ComputeDeficitSnapshot = ComputeDeficitSnapshot
